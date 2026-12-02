@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Water Surface Blurred</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #000; touch-action: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, particles = [];
+const N = 900;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function noise(x, y) {
+  const X = Math.floor(x) & 255;
+  const Y = Math.floor(y) & 255;
+  const xf = x - Math.floor(x);
+  const yf = y - Math.floor(y);
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const n00 = hash(X, Y);
+  const n01 = hash(X, Y + 1);
+  const n10 = hash(X + 1, Y);
+  const n11 = hash(X + 1, Y + 1);
+  const x1 = n00 + u * (n10 - n00);
+  const x2 = n01 + u * (n11 - n01);
+  return x1 + v * (x2 - x1);
+}
+function hash(x, y) {
+  let n = x * 374761393 + y * 668265263;
+  n = (n ^ (n >> 13)) * 1274126177;
+  return ((n ^ (n >> 16)) & 0xffff) / 65535 * 2 - 1;
+}
+
+class Particle {
+  constructor() { this.reset(); }
+  reset() {
+    this.x = Math.random() * W;
+    this.y = Math.random() * H;
+    this.life = Math.random() * 300 + 150;
+    this.vx = 0; this.vy = 0;
+    this.z = Math.random();
+  }
+  update(t) {
+    const scale = 0.0025;
+    const n1 = noise(this.x * scale + t * 0.0002, this.y * scale);
+    const n2 = noise(this.x * scale * 1.7 + 50, this.y * scale * 1.7 + t * 0.00015);
+    this.vx += n1 * 0.25;
+    this.vy += n2 * 0.25;
+    this.vx *= 0.97;
+    this.vy *= 0.97;
+    this.x += this.vx;
+    this.y += this.vy;
+    this.z += 0.002;
+    if (this.x < -30 || this.x > W + 30 || this.y < -30 || this.y > H + 30 || --this.life < 0) this.reset();
+  }
+}
+
+for (let i = 0; i < N; i++) particles.push(new Particle());
+
+let disturbances = [];
+function addDisturbance(x, y) {
+  disturbances.push({ x, y, r: 0, life: 80, strength: 3 });
+}
+canvas.addEventListener('pointerdown', e => addDisturbance(e.clientX, e.clientY));
+
+let last = 0;
+function frame(t) {
+  const dt = Math.min(32, t - last); last = t;
+
+  ctx.fillStyle = '#4a7ab0';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(60, 100, 150, 0.15)';
+  ctx.fillRect(0, 0, W, H);
+
+  disturbances.forEach(d => { d.r += 6; d.life--; });
+  disturbances = disturbances.filter(d => d.life > 0);
+
+  particles.forEach(p => {
+    disturbances.forEach(d => {
+      const dx = p.x - d.x, dy = p.y - d.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < d.r && dist > 1) {
+        const f = (1 - dist / d.r) * d.strength * (d.life / 80);
+        p.vx += (dx / dist) * f;
+        p.vy += (dy / dist) * f;
+      }
+    });
+    p.update(t);
+
+    const speed = Math.hypot(p.vx, p.vy);
+    const highlight = Math.min(1, speed * 1.2 + (Math.sin(p.z * 4) * 0.3 + 0.3));
+    const alpha = Math.min(0.35, p.life / 200) * (0.25 + highlight * 0.4);
+    const rad = 100 + highlight * 140 + Math.sin(p.z * 3) * 20;
+
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+    g.addColorStop(0, `rgba(245, 250, 255, ${alpha * 0.6})`);
+    g.addColorStop(0.25, `rgba(200, 220, 235, ${alpha * 0.25})`);
+    g.addColorStop(0.6, `rgba(140, 170, 200, ${alpha * 0.08})`);
+    g.addColorStop(1, `rgba(80, 120, 160, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
